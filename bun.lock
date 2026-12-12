@@ -6,7 +6,7 @@
       "name": "@aletheia-works/formicarium",
       "devDependencies": {
         "@aletheia-works/coi-serviceworker": "0.2.0",
-        "@aletheia-works/paludarium-wasm": "0.18.0",
+        "@aletheia-works/paludarium-wasm": "0.19.0",
         "@biomejs/biome": "^2.6.9",
         "@playwright/test": "1.65.1",
         "@types/istanbul-lib-coverage": "^2.0.6",
@@ -22,7 +22,7 @@
   "packages": {
     "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.2.0", "", {}, "sha512-KtEQ9FfwWGY81EqIXd45GRLeumqOcRuhau5+eWBTVNZAmslvOx6pDLq9L4/MCGcu3PiNqV+QFWOKEzBulwuAGw=="],
 
-    "@aletheia-works/paludarium-wasm": ["@aletheia-works/paludarium-wasm@0.18.0", "", {}, "sha512-pjKk2WQQnwNInQEHnEjqknsJpqu0g45fHkvxDW9sCAhYXWTWgW0py6U7rIJH+mlr9LL7eNwe5O6Zg+vRzHr57w=="],
+    "@aletheia-works/paludarium-wasm": ["@aletheia-works/paludarium-wasm@0.19.0", "", {}, "sha512-/ocgL5QIXS2qtJQ8LP73EzuhNSTsH1s+fsZCmmj7CzOmpEflKB5T3V0UoDgo0zoaFgQ/Tt32KYcADty8tqyN0Q=="],
 
     "@babel/code-frame": ["@babel/code-frame@7.29.7", "", { "dependencies": { "@babel/helper-validator-identifier": "^7.29.7", "js-tokens": "^4.0.0", "picocolors": "^1.1.1" } }, "sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw=="],
 
