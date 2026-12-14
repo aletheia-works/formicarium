@@ -5,7 +5,7 @@
     "": {
       "name": "@aletheia-works/formicarium-showcase-site",
       "dependencies": {
-        "@aletheia-works/coi-serviceworker": "0.2.0",
+        "@aletheia-works/coi-serviceworker": "0.2.1",
         "@astrojs/markdown-satteri": "0.5.0",
         "@astrojs/starlight": "0.43.3",
         "@xterm/addon-fit": "0.11.0",
@@ -20,7 +20,7 @@
     },
   },
   "packages": {
-    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.2.0", "", {}, "sha512-KtEQ9FfwWGY81EqIXd45GRLeumqOcRuhau5+eWBTVNZAmslvOx6pDLq9L4/MCGcu3PiNqV+QFWOKEzBulwuAGw=="],
+    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.2.1", "", {}, "sha512-V+J/yINQSyD1d4yzuIBmjeafrxKzhAZBO90TCPOnFlp5UU4zbJcWDRw9SDfp6iP+RETItDS6NI7TLvsUFcTJog=="],
 
     "@astrojs/compiler-binding": ["@astrojs/compiler-binding@0.6.0", "", { "optionalDependencies": { "@astrojs/compiler-binding-android-arm64": "0.6.0", "@astrojs/compiler-binding-darwin-arm64": "0.6.0", "@astrojs/compiler-binding-darwin-x64": "0.6.0", "@astrojs/compiler-binding-linux-arm64-gnu": "0.6.0", "@astrojs/compiler-binding-linux-arm64-musl": "0.6.0", "@astrojs/compiler-binding-linux-x64-gnu": "0.6.0", "@astrojs/compiler-binding-linux-x64-musl": "0.6.0", "@astrojs/compiler-binding-wasm32-wasi": "0.6.0", "@astrojs/compiler-binding-win32-arm64-msvc": "0.6.0", "@astrojs/compiler-binding-win32-x64-msvc": "0.6.0" } }, "sha512-csYKhihkwCtFzFO6K26sGWUYSCogtvfsIX0L19gh8JiESFXI3iZS1ePF8z9ZJBfWBMDP8eXvASqHysRzM4rvOg=="],
 
