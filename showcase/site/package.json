@@ -15,7 +15,7 @@
     "@astrojs/starlight": "0.43.2",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
-    "astro": "7.4.14"
+    "astro": "7.5.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
