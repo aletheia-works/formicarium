@@ -455,6 +455,15 @@ jobs:
         with:
           browsers: ${{ env.BROWSER }}
           command: bun node_modules/@playwright/test/cli.js
+      # Playwright's WebKit (WPEWebProcess) crashes with SIGSEGV as most
+      # contexts close. Each process reserves tens of GB of address space, and
+      # systemd-coredump writes its whole core to / before compressing it,
+      # which has run the runner out of disk (ENOSPC) in the middle of a test.
+      # Log crashes only, without processing or storing their cores.
+      - name: Keep crash dumps off the disk
+        run: |
+          sudo mkdir -p /etc/systemd/coredump.conf.d
+          printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' | sudo tee /etc/systemd/coredump.conf.d/formicarium-no-cores.conf
       - name: Site acceptance (28 tests, 1 worker, no retry, 180 s each)
         env:
           SHOWCASE_ACCEPT_RESULTS: ${{ github.workspace }}/showcase/site/.work/accept/webkit/results.json
