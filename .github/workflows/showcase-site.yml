@@ -455,6 +455,14 @@ jobs:
         with:
           browsers: ${{ env.BROWSER }}
           command: bun node_modules/@playwright/test/cli.js
+      # A crashing WebKit process reserves tens of GB of address space, and
+      # systemd-coredump writes its whole core to / before compressing it,
+      # which has run the runner out of disk (ENOSPC) in the middle of a test.
+      # Log crashes only, without processing or storing their cores.
+      - name: Keep crash dumps off the disk
+        run: |
+          sudo mkdir -p /etc/systemd/coredump.conf.d
+          printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' | sudo tee /etc/systemd/coredump.conf.d/formicarium-no-cores.conf
       - name: Site acceptance (28 tests, 1 worker, no retry, 180 s each)
         env:
           SHOWCASE_ACCEPT_RESULTS: ${{ github.workspace }}/showcase/site/.work/accept/webkit/results.json
@@ -493,6 +501,8 @@ jobs:
           awk '{ for (i = 2; i < NF; i++) if ($i == "/") print $(i + 1), $0 }' "$diag/samples.txt" | sort -n | head -5 | cut -d' ' -f2- || true
           echo 'Most space held by deleted open files:'
           sort -t= -k2 -rn "$diag/samples.txt" | head -3 || true
+          echo 'Crashes during the job:'
+          coredumpctl list --no-pager 2>&1 | tail -n 30 || true
       - name: Remove only this job CA trust, Firefox profile and private keys
         if: always()
         shell: bash
