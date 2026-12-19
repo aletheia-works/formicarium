@@ -455,10 +455,54 @@ jobs:
         with:
           browsers: ${{ env.BROWSER }}
           command: bun node_modules/@playwright/test/cli.js
+      # A crashing WebKit process reserves tens of GB of address space, and
+      # systemd-coredump writes its whole core to / before compressing it,
+      # which has run the runner out of disk (ENOSPC) in the middle of a test.
+      # Log crashes only, without processing or storing their cores.
+      - name: Keep crash dumps off the disk
+        run: |
+          sudo mkdir -p /etc/systemd/coredump.conf.d
+          printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' | sudo tee /etc/systemd/coredump.conf.d/formicarium-no-cores.conf
       - name: Site acceptance (28 tests, 1 worker, no retry, 180 s each)
         env:
           SHOWCASE_ACCEPT_RESULTS: ${{ github.workspace }}/showcase/site/.work/accept/webkit/results.json
-        run: bun node_modules/@playwright/test/cli.js test --config showcase/site/tests/playwright.config.ts --project="$BROWSER" --workers=1 --retries=0
+        shell: bash
+        # This job has run out of disk (ENOSPC) while closing a context. The
+        # diagnostics record the free space of every file system every 5 s,
+        # the space held by deleted files still open, and the directories that
+        # grew (sizes before and after).
+        run: |
+          diag=showcase/site/.work/accept/webkit/disk
+          mkdir -p "$diag"
+          sudo du -xm -d 3 /home /root /tmp /var /opt /mnt 2>/dev/null | LC_ALL=C sort -k2 > "$diag/before.txt" || true
+          (
+            set +e +o pipefail
+            while sleep 5; do
+              printf '%s %s deleted-open=%sM\n' "$(date -u +%T)" \
+                "$(df -BM --output=target,avail -x squashfs -x overlay 2>/dev/null | tail -n +2 | tr -s ' ' | paste -sd ' ')" \
+                "$(sudo lsof -nP +L1 2>/dev/null | awk 'NR > 1 { s += $7 } END { print int(s / 1048576) }')"
+            done
+          ) > "$diag/samples.txt" 2>&1 &
+          sampler=$!
+          trap 'kill "$sampler" 2>/dev/null || true' EXIT
+          bun node_modules/@playwright/test/cli.js test --config showcase/site/tests/playwright.config.ts --project="$BROWSER" --workers=1 --retries=0
+      - name: Disk usage after the acceptance (diagnostics)
+        if: always()
+        shell: bash
+        run: |
+          export LC_ALL=C
+          diag=showcase/site/.work/accept/webkit/disk
+          df -BM -x squashfs -x overlay
+          sudo du -xm -d 3 /home /root /tmp /var /opt /mnt 2>/dev/null | sort -k2 > "$diag/after.txt" || true
+          echo 'Directories that grew the most during the acceptance (MiB):'
+          join -1 2 -2 2 -a 2 -e 0 -o 0,1.1,2.1 "$diag/before.txt" "$diag/after.txt" \
+            | awk '{ print $3 - $2, $1 }' | sort -rn | head -15 || true
+          echo 'Samples with the least free space on /:'
+          awk '{ for (i = 2; i < NF; i++) if ($i == "/") print $(i + 1), $0 }' "$diag/samples.txt" | sort -n | head -5 | cut -d' ' -f2- || true
+          echo 'Most space held by deleted open files:'
+          sort -t= -k2 -rn "$diag/samples.txt" | head -3 || true
+          echo 'Crashes during the job:'
+          coredumpctl list --no-pager 2>&1 | tail -n 30 || true
       - name: Remove only this job CA trust, Firefox profile and private keys
         if: always()
         shell: bash
