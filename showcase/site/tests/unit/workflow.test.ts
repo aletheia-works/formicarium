@@ -541,14 +541,12 @@ test('timeouts, pinned actions, credentials and artifacts follow the infrastruct
     assert.match(ref!, /^[a-f0-9]{40}$/, String(action));
     assert.ok(version, String(action));
   }
+  // The release pinned is Dependabot's to move; the loop above checks the pin.
   assert.match(
     workflow,
-    /actions\/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5\.0\.0\n {8}with:\n {10}path: showcase\/site\/dist\n {10}retention-days: 7\n {10}include-hidden-files: true/,
+    /actions\/upload-pages-artifact@[a-f0-9]{40} # \S+\n {8}with:\n {10}path: showcase\/site\/dist\n {10}retention-days: 7\n {10}include-hidden-files: true/,
   );
-  assert.match(
-    workflow,
-    /actions\/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5\.0\.1/,
-  );
+  assert.match(workflow, /actions\/deploy-pages@[a-f0-9]{40} # \S+\n/);
   const checkouts = workflow.split('uses: actions/checkout@').slice(1);
   assert.equal(checkouts.length, 13);
   for (const checkout of checkouts)
