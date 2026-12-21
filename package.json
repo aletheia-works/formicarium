@@ -101,7 +101,7 @@
     "@aletheia-works/coi-serviceworker": "0.2.1",
     "@aletheia-works/paludarium-wasm": "0.21.0",
     "@biomejs/biome": "^2.6.11",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-instrument": "^1.7.8",
     "@types/node": "^26.6.12",
