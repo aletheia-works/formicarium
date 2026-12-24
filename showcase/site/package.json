@@ -12,7 +12,7 @@
   "dependencies": {
     "@aletheia-works/coi-serviceworker": "0.2.1",
     "@astrojs/markdown-satteri": "0.5.0",
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "astro": "7.5.2"
