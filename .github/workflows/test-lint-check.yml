@@ -25,7 +25,7 @@ jobs:
           install: true
           cache: true
           experimental: true
-          install_args: bun actionlint shellcheck ripgrep
+          install_args: bun arbitre shellcheck ripgrep
       - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun add --dev --no-save --ignore-scripts @biomejs/biome@latest
       - name: Run polyglot lint

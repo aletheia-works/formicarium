@@ -1,6 +1,6 @@
 # formicarium の開発ツール。
 [tools]
-actionlint = "latest"
+arbitre = "latest"
 shellcheck = "latest"
 ripgrep = "latest"
 node = "latest"
