@@ -10,30 +10,92 @@ const workflow = (name: string) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, 'utf8'));
 
 test('release automation is restricted to upstream main and explicit enablement', () => {
-  for (const name of ['release', 'release-merge']) {
-    const w = workflow(name);
-    const job = Object.values(w.jobs)[0] as WorkflowJob;
+  const w = workflow('release');
+  assert.deepEqual(w.permissions, { contents: 'read' });
+  for (const name of ['release', 'merge']) {
+    const job = w.jobs[name] as WorkflowJob;
     assert.match(
       job.if ?? '',
       /github.repository == 'aletheia-works\/formicarium'/,
     );
     assert.match(job.if ?? '', /github.ref == 'refs\/heads\/main'/);
     assert.match(job.if ?? '', /vars.RELEASE_AUTOMATION_ENABLED == 'true'/);
-    assert.deepEqual(w.permissions, { contents: 'read' });
-    assert.equal(w.concurrency['cancel-in-progress'], false);
+    assert.deepEqual(w.jobs[name].concurrency, {
+      group: 'release-please',
+      'cancel-in-progress': false,
+    });
+  }
+  assert.match(w.jobs.release.if, /inputs.operation == 'release'/);
+  assert.match(
+    w.jobs.release.if,
+    /github.event.workflow_run.path == '\.github\/workflows\/terraform-apply\.yml'/,
+  );
+});
+
+test('bot authentication uses OIDC only in the four restricted jobs', () => {
+  const w = workflow('release');
+  assert.deepEqual(Object.keys(w.jobs).sort(), [
+    'dependabot-auto-merge',
+    'merge',
+    'pin',
+    'release',
+  ]);
+  assert.deepEqual(w.on.workflow_dispatch.inputs.operation.options, [
+    'release',
+    'merge-release',
+    'pin-showcase',
+  ]);
+  for (const name of ['release', 'merge', 'pin', 'dependabot-auto-merge']) {
+    const job = w.jobs[name] as WorkflowJob;
+    assert.match(
+      job.if ?? '',
+      /github.repository == 'aletheia-works\/formicarium'/,
+    );
+    assert.match(job.if ?? '', /github.ref == 'refs\/heads\/main'/);
+    assert.deepEqual(
+      job.permissions,
+      name === 'dependabot-auto-merge'
+        ? { contents: 'read', 'pull-requests': 'read', 'id-token': 'write' }
+        : { contents: 'read', 'id-token': 'write' },
+    );
     const token = job.steps.find((s) => s.id === 'app-token');
     assert.match(
       token?.uses ?? '',
       /^actions\/create-github-app-token@[a-f0-9]{40}$/,
     );
+    assert.equal(token?.with?.['client-id'], `\${{ vars.BOT_CLIENT_ID }}`);
     assert.equal(token?.with?.['permission-contents'], 'write');
+    assert.equal(token?.with?.['permission-pull-requests'], 'write');
+    assert.equal(token?.with?.['private-key'], undefined);
   }
+  assert.match(w.jobs.pin.if, /inputs.operation == 'pin-showcase'/);
+  assert.match(
+    w.jobs.pin.if,
+    /github.event.workflow_run.path == '\.github\/workflows\/publish\.yml'/,
+  );
+  assert.match(
+    w.jobs['dependabot-auto-merge'].if,
+    /github.event.workflow_run.path == '\.github\/workflows\/dependabot-auto-merge\.yml'/,
+  );
+  assert.ok(
+    (w.jobs['dependabot-auto-merge'] as WorkflowJob).steps.every(
+      (s) => !s.uses?.startsWith('actions/checkout@'),
+    ),
+  );
+  const signal = workflow('dependabot-auto-merge');
+  assert.deepEqual(signal.permissions, {});
+  assert.doesNotMatch(
+    JSON.stringify(signal),
+    /secrets\.|id-token|create-github-app-token/,
+  );
 });
 
 test('weekly merge selects the current bot PR and preserves branch protection', () => {
-  const w = workflow('release-merge');
+  const w = workflow('release');
   assert.deepEqual(w.on.schedule, [{ cron: '23 0 * * 1' }]);
   assert.match(w.jobs.merge.if, /WEEKLY_RELEASE_MERGE_ENABLED == 'true'/);
+  assert.match(w.jobs.merge.if, /inputs.operation == 'merge-release'/);
+  assert.match(w.jobs.merge.if, /github.event_name == 'schedule'/);
   const command = w.jobs.merge.steps.at(-1).run;
   for (const pattern of [
     /release-please--branches--main--components--formicarium/,
