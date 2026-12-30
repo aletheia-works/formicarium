@@ -7,7 +7,7 @@ description: formicarium package releases and the showcase deployment.
 ## The package
 
 release-please prepares a release PR from Conventional Commits. Merging it
-after the required checks (by hand, or by the weekly `release-merge.yml` when
+after the required checks (by hand, or by the weekly merge job in `release.yml` when
 it is turned on) creates the `v<version>` tag and GitHub Release, and
 `publish.yml` publishes the verified tarball to npm with trusted publishing and
 provenance, and then its files to JSR. An existing version is never replaced. The

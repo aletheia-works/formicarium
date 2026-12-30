@@ -3,17 +3,26 @@ name: Release
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 0 * * 1'
   workflow_dispatch:
+    inputs:
+      operation:
+        description: Bot operation
+        type: choice
+        required: true
+        default: release
+        options: [release, merge-release, pin-showcase]
+      version:
+        description: Published stable version (required for pin-showcase)
+        type: string
+        required: false
   workflow_run:
-    workflows: ['Terraform Apply']
+    workflows: ['Terraform Apply', 'Publish package', 'Dependabot auto-merge']
     types: [completed]
 
 permissions:
   contents: read
-
-concurrency:
-  group: release-please
-  cancel-in-progress: false
 
 jobs:
   release:
@@ -22,9 +31,19 @@ jobs:
       github.repository == 'aletheia-works/formicarium' &&
       github.ref == 'refs/heads/main' &&
       vars.RELEASE_AUTOMATION_ENABLED == 'true' &&
-      (github.event_name != 'workflow_run' ||
-        (github.event.workflow_run.conclusion == 'success' &&
-         github.event.workflow_run.head_branch == 'main'))
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'release') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.path == '.github/workflows/terraform-apply.yml' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main'))
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,7 +52,6 @@ jobs:
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.BOT_CLIENT_ID }}
-          private-key: ${{ secrets.BOT_PRIVATE_KEY }}
           permission-contents: write
           permission-issues: write
           permission-pull-requests: write
@@ -52,3 +70,242 @@ jobs:
           target-branch: main
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
+
+  merge:
+    name: Enable release PR auto-merge
+    if: >-
+      github.repository == 'aletheia-works/formicarium' &&
+      github.ref == 'refs/heads/main' &&
+      vars.RELEASE_AUTOMATION_ENABLED == 'true' &&
+      vars.WEEKLY_RELEASE_MERGE_ENABLED == 'true' &&
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && inputs.operation == 'merge-release'))
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get an aletheia-works-bot token
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Enable auto-merge for the pending release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          candidates=$(gh pr list --repo "$REPO" --state open --base main \
+            --head release-please--branches--main--components--formicarium \
+            --label 'autorelease: pending' \
+            --json number,author,isDraft,isCrossRepository,headRefOid \
+            --jq '[.[] | select(.author.login == "app/aletheia-works-bot" and
+              .isDraft == false and .isCrossRepository == false)]')
+          count=$(jq 'length' <<< "$candidates")
+          if [ "$count" -eq 0 ]; then
+            echo '::notice::No eligible release PR is pending.'
+            exit 0
+          fi
+          if [ "$count" -ne 1 ]; then
+            echo '::error::Expected exactly one release PR; refusing to select one.'
+            exit 1
+          fi
+          number=$(jq -r '.[0].number' <<< "$candidates")
+          head=$(jq -r '.[0].headRefOid' <<< "$candidates")
+          gh pr merge "$number" --repo "$REPO" --squash --auto --match-head-commit "$head"
+
+  pin:
+    name: Open the pin PR for the published release
+    if: >-
+      github.repository == 'aletheia-works/formicarium' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation == 'pin-showcase') ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.path == '.github/workflows/publish.yml' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.conclusion == 'success' &&
+        startsWith(github.event.workflow_run.head_branch, 'v')))
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: showcase-release-pin
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Select the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ] && [ -z "$INPUT_VERSION" ]; then
+            echo '::error::The pin-showcase operation requires a version.'
+            exit 1
+          fi
+          version="${INPUT_VERSION:-${TAG#v}}"
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "Only a stable version is pinned; skipping $version" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.version.outputs.version != ''
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: steps.version.outputs.version != ''
+        with:
+          bun-version: 'latest'
+      # npm may take minutes to serve a version it has just accepted.
+      - name: Wait until npm serves the version
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          url="https://registry.npmjs.org/@aletheia-works%2fformicarium/$VERSION"
+          for _ in $(seq 1 90); do
+            if curl -fsS -o /dev/null "$url"; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::npm still does not serve $VERSION after 15 minutes"
+          exit 1
+      - name: Check the published release and write the pin
+        if: steps.version.outputs.version != ''
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: bun showcase/scripts/pin-release.ts "$VERSION"
+      - name: Get an aletheia-works-bot token
+        if: steps.version.outputs.version != ''
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+      # The commit is made through the contents API, so GitHub signs it.
+      - name: Open the pin PR
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          path=showcase/formicarium-release.json
+          if git diff --quiet -- "$path"; then
+            echo "formicarium $VERSION is already pinned" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          branch="showcase/pin-formicarium-$VERSION"
+          # A rerun reuses the branch a failed or closed attempt left, and
+          # opens a PR unless one is already open.
+          url=""
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" > /dev/null 2>&1; then
+            url=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --state open --json url --jq '.[].url')
+          else
+            base=$(git rev-parse HEAD)
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/heads/$branch" -f "sha=$base" > /dev/null
+            blob=$(gh api "repos/$GITHUB_REPOSITORY/contents/$path?ref=$branch" --jq .sha)
+            gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$path" \
+              -f "message=chore(showcase): distribute formicarium $VERSION from npm" \
+              -f "content=$(base64 -w0 "$path")" \
+              -f "sha=$blob" \
+              -f "branch=$branch" > /dev/null
+          fi
+          if [ -n "$url" ]; then
+            echo "The pin PR is already open: $url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh pr create --repo "$GITHUB_REPOSITORY" --base main --head "$branch" \
+              --title "chore(showcase): distribute formicarium $VERSION from npm" \
+              --body "Pins \`@aletheia-works/formicarium@$VERSION\` in \`$path\`: npm's integrity and the commit of tag \`v$VERSION\`, checked by \`showcase/scripts/pin-release.ts\` (download, integrity and tag commit, as distribute does). Merging deploys the showcase site with this release.")
+          fi
+          # The bot sets up the merge so that it starts main's push workflows.
+          # The merge waits for the required checks, the site's acceptance included.
+          head=$(gh pr view "$url" --json headRefOid --jq .headRefOid)
+          gh pr merge "$url" --squash --auto --match-head-commit "$head"
+
+  dependabot-auto-merge:
+    name: Enable Dependabot auto-merge
+    if: >-
+      github.repository == 'aletheia-works/formicarium' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/dependabot-auto-merge.yml' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    concurrency:
+      group: dependabot-auto-merge-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The workflow_run payload can have an empty pull_requests array (as
+      # Dependabot's same-repository runs do). Query the live PR by head
+      # branch and verify its repository, author, base and exact commit.
+      # Never check out or execute the PR's code in this job.
+      - name: Verify the live Dependabot PR
+        id: candidate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.payload.repository;
+            if (run.head_repository?.id !== repo.id ||
+                !run.head_branch?.startsWith('dependabot/') ||
+                !/^[0-9a-f]{40}$/.test(run.head_sha ?? '')) {
+              core.notice('Not a same-repository Dependabot head.');
+              return;
+            }
+            const { data: prs } = await github.rest.pulls.list({
+              ...context.repo,
+              state: 'open',
+              base: 'main',
+              head: `${context.repo.owner}:${run.head_branch}`,
+            });
+            const matches = prs.filter(pr =>
+              pr.user?.login === 'dependabot[bot]' && pr.user.type === 'Bot' &&
+              pr.head.repo?.id === repo.id && pr.base.repo?.id === repo.id &&
+              pr.base.ref === 'main' && pr.head.ref === run.head_branch &&
+              pr.head.sha === run.head_sha && !pr.draft &&
+              Number.isSafeInteger(pr.number) && pr.number > 0
+            );
+            if (matches.length !== 1) {
+              core.notice('No unambiguous, current Dependabot PR; skipping.');
+              return;
+            }
+            core.setOutput('number', String(matches[0].number));
+            core.setOutput('sha', run.head_sha);
+
+      - name: Get an aletheia-works-bot token
+        if: steps.candidate.outputs.number != ''
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Enable squash auto-merge
+        if: steps.candidate.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.candidate.outputs.number }}
+          HEAD_SHA: ${{ steps.candidate.outputs.sha }}
+        run: |
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
