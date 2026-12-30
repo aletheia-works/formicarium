@@ -46,7 +46,7 @@ test('the committed tools.json, allow list, callers and release pin are valid', 
     await readConfigFile('trusted-callers.json'),
   );
   assert.ok(callers.reuseWorkflows.includes('.github/workflows/showcase.yml'));
-  // The pin moves with each release (showcase-release-pin.yml), so only its
+  // The pin moves with each release (pin job in release.yml), so only its
   // shape is fixed here: a complete pin, never the unpinned null.
   assert.notEqual(
     validateFormicariumRelease(

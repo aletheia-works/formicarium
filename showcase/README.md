@@ -225,13 +225,13 @@ workflow の名前で concurrency の group を分けるので、互いを取り
 tag `v<version>` のコミットが `sourceCommit` に一致したときだけ使う。版が `null` のときは、
 `distribute` は `release-unavailable` で失敗する。
 
-1. 安定版の publish（`publish.yml`）が成功すると、`showcase-release-pin.yml` が
+1. 安定版の publish（`publish.yml`）が成功すると、`release.yml` の pin job が
    `scripts/pin-release.ts` でその版を確かめ（`distribute` と同じ取得と照合）、
    `formicarium-release.json` を書き換える PR を bot で作り、その auto-merge を有効にする。
    版は安定版だけである（RC は出さない）。
 2. その PR は必須チェックを通ると main に入り、`showcase-site.yml` がその版で受け入れてから配布する。
 3. 手で固定するときは `bun showcase/scripts/pin-release.ts <version>` か、版を指定した
-   `showcase-release-pin.yml` の手動の実行。
+   `release.yml` の `pin-showcase` operation の手動の実行。
 
 ## 配布の契機
 

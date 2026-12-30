@@ -7,7 +7,7 @@ description: formicarium の package の公開と、showcase の配布。
 ## package
 
 release-please が Conventional Commits から release の PR を作ります。必須の
-check の後に merge する（手で、または有効にしたときは毎週の `release-merge.yml` で）と
+check の後に merge する（手で、または有効にしたときは毎週の `release.yml` の merge job で）と
 `v<version>` の tag と GitHub Release ができ、
 `publish.yml` が検証済みの tarball を trusted publishing と provenance で npm に
 公開し、続けてそのファイルを JSR に公開します。既にある版を置き換えることはありません。チェックの詳細は
