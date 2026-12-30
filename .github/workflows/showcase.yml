@@ -177,7 +177,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun showcase/scripts/reuse.ts
-      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      - uses: jdx/mise-action@a5ec3d509d64a7ab52a24d42140b1d69468bb72d # v5.7.1
         with:
           install: false
           cache: false
@@ -289,7 +289,7 @@ jobs:
       - name: Node acceptance through the public /node export
         run: node showcase/scripts/accept-node.ts
       - name: Install Playwright browsers
-        uses: aletheia-works/.github/actions/install-playwright@7909fa16779b51ed8ddd86d5077f11b7ce7901bd # v1.5.1
+        uses: aletheia-works/.github/actions/install-playwright@f93318b815c157e860bf158ea2899940624df8c0 # v1.8.0
         with:
           browsers: chromium firefox webkit
           command: bun node_modules/@playwright/test/cli.js
