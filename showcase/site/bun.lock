@@ -5,7 +5,7 @@
     "": {
       "name": "@aletheia-works/formicarium-showcase-site",
       "dependencies": {
-        "@aletheia-works/coi-serviceworker": "0.2.1",
+        "@aletheia-works/coi-serviceworker": "0.3.0",
         "@astrojs/markdown-satteri": "0.5.1",
         "@astrojs/starlight": "0.43.4",
         "@xterm/addon-fit": "0.11.0",
@@ -21,7 +21,7 @@
     },
   },
   "packages": {
-    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.2.1", "", {}, "sha512-V+J/yINQSyD1d4yzuIBmjeafrxKzhAZBO90TCPOnFlp5UU4zbJcWDRw9SDfp6iP+RETItDS6NI7TLvsUFcTJog=="],
+    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.3.0", "", {}, "sha512-KlPJYVIqZ+vzmk/+O7LvEMhmcxl7I5SPqTJ0eZGsTJoMopnHEwGqgFikK/gpYqcroI29nphDnGR1i8W15befpQ=="],
 
     "@astrojs/astro2tsx": ["@astrojs/astro2tsx@0.1.6", "", { "dependencies": { "@emnapi/core": "2.0.0-beta.3", "@emnapi/runtime": "2.0.0-beta.3", "@napi-rs/wasm-runtime": "1.2.7" } }, "sha512-dbGUIf6YyX7Rba7pdspLMfixXGz0+0jlcs490FJjeupJHKjACC4kFBpPPSBAUbpCNVuZomr9u1/4F0vNCrHmZQ=="],
 
