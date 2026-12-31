@@ -98,7 +98,7 @@
     "showcase-site:coverage": "bun showcase/site/tests/coverage/merge-coverage.ts"
   },
   "devDependencies": {
-    "@aletheia-works/coi-serviceworker": "0.2.1",
+    "@aletheia-works/coi-serviceworker": "0.3.0",
     "@aletheia-works/paludarium-wasm": "0.22.0",
     "@biomejs/biome": "^2.6.12",
     "@playwright/test": "1.66.1",

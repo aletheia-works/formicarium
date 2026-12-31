@@ -5,7 +5,7 @@
     "": {
       "name": "@aletheia-works/formicarium",
       "devDependencies": {
-        "@aletheia-works/coi-serviceworker": "0.2.1",
+        "@aletheia-works/coi-serviceworker": "0.3.0",
         "@aletheia-works/paludarium-wasm": "0.22.0",
         "@biomejs/biome": "^2.6.12",
         "@playwright/test": "1.66.1",
@@ -20,7 +20,7 @@
     },
   },
   "packages": {
-    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.2.1", "", {}, "sha512-V+J/yINQSyD1d4yzuIBmjeafrxKzhAZBO90TCPOnFlp5UU4zbJcWDRw9SDfp6iP+RETItDS6NI7TLvsUFcTJog=="],
+    "@aletheia-works/coi-serviceworker": ["@aletheia-works/coi-serviceworker@0.3.0", "", {}, "sha512-KlPJYVIqZ+vzmk/+O7LvEMhmcxl7I5SPqTJ0eZGsTJoMopnHEwGqgFikK/gpYqcroI29nphDnGR1i8W15befpQ=="],
 
     "@aletheia-works/paludarium-wasm": ["@aletheia-works/paludarium-wasm@0.22.0", "", {}, "sha512-FgguLq+aY67mHRCOnEZxYgxbnPZJ3vv0Jsozkppwenw4yvQAlwiogoa4ZIaAtF30BbRe/C7c7GweB89kgbAzoQ=="],
 
