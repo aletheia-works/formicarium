@@ -9,6 +9,7 @@ on:
   pull_request_target:
     paths:
       - 'infra/aws/**'
+      - 'package.json'
       - '.github/workflows/aws-terraform-plan.yml'
 
 permissions:
@@ -20,7 +21,7 @@ permissions:
 
 concurrency:
   group: terraform-state-aws
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   # pull_request_target hands this workflow the state passphrase and the
