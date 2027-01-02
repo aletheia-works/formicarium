@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { parse } from 'yaml';
 import type { WorkflowJob } from '../../scripts/release/workflow.js';
 
-const workflow = (name: string) =>
+const workflow  = (name: string) =>
   parse(readFileSync(`.github/workflows/${name}.yml`, 'utf8'));
 
 test('release automation is restricted to upstream main and explicit enablement', () => {
