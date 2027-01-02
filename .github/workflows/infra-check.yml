@@ -18,7 +18,6 @@ on:
         '.github/tests/aws-state-workflow.test.mjs',
         '.github/workflows/aws-terraform-apply.yml',
         '.github/workflows/aws-terraform-plan.yml',
-        '.github/workflows/aws-terraform-state-backup.yml',
       ]
 permissions:
   contents: read
