@@ -18,7 +18,13 @@ on:
         type: string
         required: false
   workflow_run:
-    workflows: ['Terraform Apply', 'Publish package', 'Dependabot auto-merge']
+    workflows:
+      [
+        'Terraform Apply',
+        'Publish package',
+        'Dependabot auto-merge',
+        'Polyglot lint autofix',
+      ]
     types: [completed]
 
 permissions:
@@ -309,3 +315,259 @@ jobs:
           HEAD_SHA: ${{ steps.candidate.outputs.sha }}
         run: |
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+
+  lint-autofix-apply:
+    name: Apply polyglot lint autofix
+    if: >-
+      github.repository == 'aletheia-works/formicarium' &&
+      github.ref == 'refs/heads/main' &&
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.path == '.github/workflows/lint-autofix.yml' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      id-token: write
+    concurrency:
+      group: lint-autofix-apply-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The patch is untrusted input. Verify the live PR before downloading it;
+      # only an exact same-repository non-main PR can receive a write.
+      - name: Verify the live autofix PR
+        id: candidate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const repo = context.payload.repository;
+            const head = run.head_repository;
+            if (run.repository?.id !== repo.id || head?.id !== repo.id || !head.owner?.login || !run.head_branch || run.head_branch === 'main' ||
+                !/^[0-9a-f]{40}$/.test(run.head_sha ?? '')) {
+              core.notice('No verifiable PR head; skipping.');
+              return;
+            }
+            const { data: prs } = await github.rest.pulls.list({
+              ...context.repo,
+              state: 'open',
+              base: 'main',
+              head: `${head.owner.login}:${run.head_branch}`,
+            });
+            const matches = prs.filter(pr =>
+              pr.base.repo?.id === repo.id && pr.base.ref === 'main' &&
+              pr.head.repo?.id === repo.id && pr.head.ref === run.head_branch &&
+              pr.head.sha === run.head_sha
+            );
+            if (matches.length !== 1) {
+              core.notice('No unique current autofix PR; skipping.');
+              return;
+            }
+            core.setOutput('number', String(matches[0].number));
+      - name: Download autofix patch
+        if: steps.candidate.outputs.number != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lint-autofix-patch
+          path: ./autofix-in
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Inspect patch
+        if: steps.candidate.outputs.number != ''
+        id: patch
+        run: |
+          set -euo pipefail
+          patch=./autofix-in/autofix.patch
+          if [ ! -s "${patch}" ]; then
+            echo "No autofix changes to apply."
+            echo "apply=false" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+          # The PR controls its Biome configuration, so the patch is untrusted.
+          fail() { echo "::error::Autofix patch rejected: $1"; exit 1; }
+          if grep -qE '^(index [0-9a-f]+\.\.[0-9a-f]+ (120000|160000)|new file mode|deleted file mode|old mode|new mode|rename from|rename to|copy from|copy to|similarity index|dissimilarity index|Binary files|GIT binary patch)' "${patch}"; then
+            fail "it creates, deletes, renames, copies or re-modes a file, edits a symlink or submodule, or is binary"
+          fi
+          allowed='\.(mjs|cjs|jsx|ts|mts|cts|tsx|json|jsonc|css|html)$'
+          check_path() {
+            case "$1" in
+              .github/* | .git/* | .jj/* | package.json | bun.lock | biome.json | mise.toml | tsconfig*.json | ../* | */../* | */.. | /*) fail "path not allowed: $1" ;;
+            esac
+            [[ "$1" =~ ${allowed} ]] || fail "not a file type the fixers touch: $1"
+          }
+          echo "Patch touches:"
+          headers=0
+          in_header=false
+          while IFS= read -r line; do
+            case "${line}" in
+              'diff --git '*)
+                headers=$((headers + 1))
+                in_header=true
+                rest=${line#diff --git a/}
+                [ "${rest}" != "${line}" ] || fail "unexpected header: ${line}"
+                path=${rest:0:$(((${#rest} - 3) / 2))}
+                [ "${rest}" = "${path} b/${path}" ] || fail "header names two paths: ${line}"
+                check_path "${path}"
+                echo "  ${path}"
+                ;;
+              '@@'*) in_header=false ;;
+              '--- '* | '+++ '*)
+                if ${in_header}; then
+                  p=${line:4}
+                  case "${p}" in
+                    a/* | b/*) check_path "${p:2}" ;;
+                    *) fail "unexpected path line: ${line}" ;;
+                  esac
+                fi
+                ;;
+            esac
+          done <"${patch}"
+          [ "${headers}" -gt 0 ] || fail "no file headers"
+          echo "apply=true" >> "${GITHUB_OUTPUT}"
+
+      - name: Checkout PR head (read-only)
+        if: steps.patch.outputs.apply == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ github.event.workflow_run.head_repository.full_name }}
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+          allow-unsafe-pr-checkout: true
+          path: pr
+
+      # No PR code is executed. Apply the patch as data, and build the exact
+      # API request before obtaining write credentials.
+      - name: Prepare the signed commit request
+        if: steps.patch.outputs.apply == 'true'
+        id: prepare
+        working-directory: pr
+        env:
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEADLINE: 'style: lint autofix (biome)'
+        run: |
+          set -euo pipefail
+
+          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+            echo "::error::Checkout does not match the exact PR head."
+            exit 1
+          fi
+          git apply --index "${GITHUB_WORKSPACE}/autofix-in/autofix.patch"
+          echo '[]' > "${RUNNER_TEMP}/additions.json"
+          while IFS= read -r -d '' meta && IFS= read -r -d '' path; do
+            read -r old_mode new_mode _ _ status <<< "${meta#:}"
+            if [ "${status}" != M ] || [ "${old_mode}" != 100644 ] || [ "${new_mode}" != 100644 ]; then
+              echo "::error::${path}: ${status} to mode ${new_mode}; only edits of regular files can be committed."
+              exit 1
+            fi
+            case "$path" in
+              .github/* | .git/* | .jj/* | package.json | bun.lock | biome.json | mise.toml | tsconfig*.json | ../* | */../* | */.. | /*)
+                echo "::error::Path outside autofix scope: $path"; exit 1 ;;
+            esac
+            [[ "$path" =~ \.(mjs|cjs|jsx|ts|mts|cts|tsx|json|jsonc|css|html)$ ]] || { echo "::error::Path outside autofix scope: $path"; exit 1; }
+            git show ":${path}" | base64 -w0 > "${RUNNER_TEMP}/blob"
+            jq -c --arg p "${path}" --rawfile c "${RUNNER_TEMP}/blob" '. + [{path: $p, contents: $c}]' \
+              "${RUNNER_TEMP}/additions.json" > "${RUNNER_TEMP}/next.json"
+            mv "${RUNNER_TEMP}/next.json" "${RUNNER_TEMP}/additions.json"
+          done < <(git diff --cached --no-renames --raw -z HEAD)
+
+          if [ "$(jq length "$RUNNER_TEMP/additions.json")" -eq 0 ]; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          # shellcheck disable=SC2016
+          jq -n --arg repo "${HEAD_REPO}" --arg branch "${HEAD_BRANCH}" --arg head "${HEAD_SHA}" \
+            --arg headline "${HEADLINE}" --slurpfile additions "${RUNNER_TEMP}/additions.json" \
+            '{
+              query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid } } }",
+              variables: {input: {
+                branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+                expectedHeadOid: $head,
+                message: {headline: $headline},
+                fileChanges: {additions: $additions[0]}
+              }}
+            }' > "${RUNNER_TEMP}/commit.json"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+
+      - name: Recheck the PR after preparing the patch
+        if: steps.prepare.outputs.ready == 'true'
+        id: current
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ steps.candidate.outputs.number }}
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+            });
+            if (pr.state !== 'open' || pr.base.ref !== 'main' ||
+                pr.base.repo?.id !== context.payload.repository.id ||
+                pr.head.repo?.id !== context.payload.repository.id ||
+                pr.head.ref !== run.head_branch || pr.head.sha !== run.head_sha) {
+              core.notice('PR closed or moved while preparing the patch; skipping.');
+              return;
+            }
+            core.setOutput('ready', 'true');
+
+      - name: Get an aletheia-works-bot token
+        if: steps.current.outputs.ready == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.BOT_CLIENT_ID }}
+          permission-contents: write
+
+      # GitHub signs the commit through its API. Only the prepared request is
+      # submitted with the app token; expectedHeadOid rejects a moving branch.
+      - name: Commit the fixes as aletheia-works-bot
+        if: steps.current.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Read the actual ref, not the potentially lagging PR object. Use
+          # the read token so a missing App grant is not mistaken for a
+          # deleted branch. The commit still has the atomic head guard.
+          # shellcheck disable=SC2016
+          branch_head() {
+            GH_TOKEN="$READ_TOKEN" gh api graphql \
+              -f query='query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){target{oid}}}}' \
+              -f owner="${HEAD_REPO%/*}" -f name="${HEAD_REPO#*/}" -f ref="refs/heads/$HEAD_BRANCH" \
+              --jq 'if .data.repository == null then error("head repository unavailable") else .data.repository.ref.target.oid // "missing" end'
+          }
+          current=$(branch_head)
+          if [ "$current" != "$HEAD_SHA" ]; then
+            echo "Branch moved or was deleted; skipping stale patch."
+            exit 0
+          fi
+          if ! gh api graphql --input "${RUNNER_TEMP}/commit.json" --jq .data.createCommitOnBranch.commit.oid \
+            > "${RUNNER_TEMP}/commit.oid" 2> "${RUNNER_TEMP}/commit.err"; then
+            cat "${RUNNER_TEMP}/commit.err" >&2
+            if current=$(branch_head) && [ "$current" != "$HEAD_SHA" ]; then
+              # The mutation may have landed before its response was lost.
+              # Do not claim it was skipped or retry against a different head.
+              echo "::warning::Commit result uncertain: branch ref changed to $current after the failed response; the commit may have landed. Not retrying."
+              exit 0
+            fi
+            echo "::error::aletheia-works-bot could not commit to ${HEAD_REPO}:${HEAD_BRANCH}. Run bun run --bun check:fix locally and push the fixes."
+            exit 1
+          fi
+          commit="$(cat "${RUNNER_TEMP}/commit.oid")"
+          echo "Committed ${commit} to ${HEAD_REPO}:${HEAD_BRANCH}."
+          if [ "$(gh api "repos/${HEAD_REPO}/commits/${commit}" --jq .commit.verification.verified)" != true ]; then
+            echo "::error::${commit} is not marked verified."
+            exit 1
+          fi
