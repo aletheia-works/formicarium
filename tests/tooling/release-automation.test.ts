@@ -32,10 +32,11 @@ test('release automation is restricted to upstream main and explicit enablement'
   );
 });
 
-test('bot authentication uses OIDC only in the four restricted jobs', () => {
+test('bot authentication uses OIDC only in the five restricted jobs', () => {
   const w = workflow('release');
   assert.deepEqual(Object.keys(w.jobs).sort(), [
     'dependabot-auto-merge',
+    'lint-autofix-apply',
     'merge',
     'pin',
     'release',
@@ -68,6 +69,36 @@ test('bot authentication uses OIDC only in the four restricted jobs', () => {
     assert.equal(token?.with?.['permission-pull-requests'], 'write');
     assert.equal(token?.with?.['private-key'], undefined);
   }
+  const autofix = w.jobs['lint-autofix-apply'] as WorkflowJob;
+  assert.match(
+    autofix.if ?? '',
+    /github.repository == 'aletheia-works\/formicarium'/,
+  );
+  assert.match(autofix.if ?? '', /github.ref == 'refs\/heads\/main'/);
+  assert.match(autofix.if ?? '', /github.event_name == 'workflow_run'/);
+  assert.match(
+    autofix.if ?? '',
+    /github.event.workflow_run.path == '\.github\/workflows\/lint-autofix\.yml'/,
+  );
+  assert.match(
+    autofix.if ?? '',
+    /github.event.workflow_run.head_repository.full_name == github.repository/,
+  );
+  assert.deepEqual(autofix.permissions, {
+    contents: 'read',
+    actions: 'read',
+    'pull-requests': 'read',
+    'id-token': 'write',
+  });
+  const autofixToken = autofix.steps.find((s) => s.id === 'app-token');
+  assert.match(
+    autofixToken?.uses ?? '',
+    /^actions\/create-github-app-token@[a-f0-9]{40}$/,
+  );
+  assert.deepEqual(autofixToken?.with, {
+    'client-id': `\${{ vars.BOT_CLIENT_ID }}`,
+    'permission-contents': 'write',
+  });
   assert.match(w.jobs.pin.if, /inputs.operation == 'pin-showcase'/);
   assert.match(
     w.jobs.pin.if,
