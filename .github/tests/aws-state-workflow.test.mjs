@@ -4,7 +4,7 @@ import { test } from 'node:test';
 
 const read = (name) =>
   readFileSync(
-    new URL('../workflows/' + name + '.yml', import.meta.url),
+    new URL(`../workflows/${name}.yml`, import.meta.url),
     'utf8',
   ).replace(/\r\n/g, '\n');
 const apply = read('aws-terraform-apply');
@@ -19,6 +19,8 @@ test('workflow and documentation-only merge cannot start AWS Apply', () => {
   assert.match(push, /- 'infra\/aws\/\*\*'/);
   assert.match(push, /- '!infra\/aws\/README.md'/);
   assert.doesNotMatch(push, /\.github\/workflows\/aws-terraform-apply/);
+  assert.match(push, /package\.json/);
+  assert.match(plan.split('permissions:')[0], /package\.json/);
   assert.match(apply, /default: verify-apply/);
   assert.match(
     applyJob,

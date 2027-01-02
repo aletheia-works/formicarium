@@ -9,6 +9,7 @@ on:
   pull_request_target:
     paths:
       - 'infra/aws/**'
+      - 'package.json'
       - '.github/workflows/aws-terraform-plan.yml'
 
 permissions:

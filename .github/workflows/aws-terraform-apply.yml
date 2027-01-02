@@ -11,6 +11,7 @@ on:
       - main
     paths:
       - 'infra/aws/**'
+      - 'package.json'
       - '!infra/aws/README.md'
       - '!infra/aws/**/*.md'
   schedule:
