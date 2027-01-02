@@ -18,9 +18,15 @@ a PR from this repository or from someone with write access, the state is
 encrypted with `TF_STATE_PASSPHRASE` and kept as the `terraform-state-aws`
 artifact of the run named by `LATEST_AWS_APPLY_RUN_ID`, and the plan is posted
 on the PR. They assume an AWS role through GitHub's OIDC token, so no AWS
-access key is stored anywhere. The state backup has no AWS step, so
-[aws-terraform-state-backup.yml](../../.github/workflows/aws-terraform-state-backup.yml)
-calls the organization's reusable backup workflow.
+access key is stored anywhere. The Apply workflow also renews the state
+artifact every Monday and dispatches a fresh backup after a successful
+Apply. Choose `operation=backup` for manual renewal without AWS credentials.
+GitHub state pointer access uses the organization's shared OIDC action:
+Apply reads the live repository-scoped pointer after acquiring the
+writer lock and publishes only an encrypted artifact. A workflow-only
+or README-only merge does not run production Apply. For a no-change
+verification dispatch `operation=verify-apply`; a nonzero change count
+stops before Apply.
 
 ## What is managed
 
@@ -152,7 +158,7 @@ GitHub の OIDC provider（`token.actions.githubusercontent.com`）は、この 
   infra/github の `github_repository_environment.aws_apply` が作ります。infra/github の
   Apply が先に済んでいる必要があります。
 - state の暗号化は、infra/github と同じ `TF_STATE_PASSPHRASE` を使います。
-  `LATEST_AWS_APPLY_RUN_ID` は最初の Apply が作るので、登録は要りません。
+  `LATEST_AWS_APPLY_RUN_ID` は既存の記録済み state を指している必要があります。
 
 ### CI の role と boundary を変えるとき
 
@@ -161,11 +167,18 @@ GitHub の OIDC provider（`token.actions.githubusercontent.com`）は、この 
 `aws iam put-role-policy`、boundary は `aws iam create-policy-version --set-as-default` です。手順 1 の
 `render()` をそのまま使えます。
 
-### 3. 最初の Apply
+### 3. State recovery
 
-`LATEST_AWS_APPLY_RUN_ID` がない間は、Plan も Apply も state なしで動きます。最初の
-Apply は、import block で手作りの role と boundary を取り込み、bucket を作って、state を
-保存します。それ以降は、変数が指す run の state を必ず使います（取れなければ止まります）。
+The initial infrastructure has already been imported. Missing or invalid
+`LATEST_AWS_APPLY_RUN_ID` or an unavailable encrypted artifact now stops
+Apply and Backup instead of attempting to recreate the resources.
+
+Before any recovery, disable the combined AWS Terraform Apply workflow,
+drain all state writers and plans, and freeze relevant merges. Restore
+a verified encrypted artifact or arrange an explicitly reviewed import
+procedure in GitHub Actions if the state is confirmed lost. Do not start
+an empty Apply against existing resources. Re-enable the workflow only
+after the pointer and a no-change Plan are verified.
 
 ## Running it locally
 

@@ -7,10 +7,11 @@ on:
       - '.github/workflows/*terraform*'
       - '.github/workflows/tofu-fmt-autofix.yml'
       - '.github/workflows/infra-check.yml'
+      - '.github/tests/aws-state-workflow.test.mjs'
   push:
     branches: [main]
     paths:
-      ['infra/github/**', 'infra/aws/**', '.github/workflows/infra-check.yml']
+      ['infra/github/**', 'infra/aws/**', '.github/workflows/infra-check.yml', '.github/tests/aws-state-workflow.test.mjs', '.github/workflows/aws-terraform-apply.yml', '.github/workflows/aws-terraform-plan.yml', '.github/workflows/aws-terraform-state-backup.yml']
 permissions:
   contents: read
 jobs:
@@ -44,4 +45,4 @@ jobs:
           node-version: '*'
           check-latest: true
       - if: matrix.module == 'aws'
-        run: node --test relay-token/
+        run: node --test relay-token/index.test.mjs ../../.github/tests/aws-state-workflow.test.mjs
